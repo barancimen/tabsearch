@@ -17,7 +17,6 @@ const C = {
   shown: '', // what the view on screen was drawn from
   shownBy: '', // and whether it was grouped by subject or by window
   mode: '', // how the groups on screen were measured: meaning or words
-  pendingScroll: null, // saved scroll position, applied by the first drawing
   params: { meaning: {}, words: {} }, // the settings moved away from their defaults
   ready: null, // resolves once the saved settings are read
   regroupT: 0,
@@ -402,12 +401,7 @@ function drawCats(all, tabs) {
     frag.append(sec)
   }
   CATS.append(frag)
-  if (C.pendingScroll != null) {
-    CATS.scrollTop = C.pendingScroll
-    C.pendingScroll = null
-  } else {
-    CATS.scrollTop = top
-  }
+  CATS.scrollTop = top
 }
 
 // Every tab, window by window, in the order of each window's tab strip. Needs
@@ -467,12 +461,7 @@ async function drawWindows(tabs) {
     frag.append(sec)
   }
   CATS.append(frag)
-  if (C.pendingScroll != null) {
-    CATS.scrollTop = C.pendingScroll
-    C.pendingScroll = null
-  } else {
-    CATS.scrollTop = top
-  }
+  CATS.scrollTop = top
 }
 
 // The model, the sliders and the note on how tabs were grouped only matter
@@ -495,9 +484,6 @@ async function panelWindow() {
   }
   return panelWindowId
 }
-
-// The extension's own pages, such as the panel when it is open as a tab.
-const ownPage = (t) => (t.url || '').startsWith(chrome.runtime.getURL(''))
 
 // The tab Live compares the others with: the one being looked at in the
 // panel's window.
@@ -829,6 +815,5 @@ C.ready = chrome.storage.local
 chrome.tabs.onMoved.addListener(scheduleCats)
 chrome.tabs.onAttached.addListener(scheduleCats)
 chrome.tabs.onDetached.addListener(scheduleCats)
-CATS.addEventListener('scroll', () => saveUi(), { passive: true })
 // names an earlier version had Chrome's AI model write
 chrome.storage.local.remove('catNames').catch(() => {})

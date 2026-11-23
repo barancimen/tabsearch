@@ -483,10 +483,6 @@ await panel.setViewportSize({ width: 320, height: 260 })
 await panel.click('#re')
 s = await settle('e', '')
 await panel.click('#status button')
-await panel.focus('#q')
-await panel.keyboard.press('ArrowDown')
-await panel.keyboard.press('ArrowDown')
-await panel.waitForTimeout(200)
 const scrollable = await panel.evaluate(() => {
   const r = document.querySelector('#results')
   r.scrollTop = 60
@@ -500,22 +496,17 @@ const ui = () =>
     dom: document.querySelector('#dom').value,
     re: document.querySelector('#re').classList.contains('on'),
     open: !document.querySelector('#bad').hidden,
-    sel: document.querySelector('.hit.sel') ? document.querySelector('.hit.sel').textContent : null,
-    selIndex: S.sel,
-    scroll: document.querySelector('#results').scrollTop,
   }))
-const before = await ui()
 await panel.goto('about:blank')
 await reopen()
 await panel.waitForTimeout(400)
 const after = await ui()
-ok(after.q === 'e', 'reopened panel keeps the query', JSON.stringify(after))
+ok(after.q === '', 'a reopened panel starts with an empty search box', JSON.stringify(after))
 ok(await panel.evaluate(() => document.activeElement && document.activeElement.id === 'q'), 'a reopened panel puts the cursor in the search box')
 ok(after.re, 'reopened panel keeps the options', JSON.stringify(after))
 ok(after.open, 'reopened panel keeps the dropdown open', JSON.stringify(after))
-ok(before.selIndex === 1 && after.sel === before.sel, 'reopened panel keeps the selected result', JSON.stringify([before, after]))
-ok(after.scroll === before.scroll && before.scroll === 60, 'reopened panel keeps the scroll position', JSON.stringify([before.scroll, after.scroll]))
-ok((await text('#count')) !== '', 'reopened panel shows the results', await text('#count'))
+ok((await text('#count')) === '', 'a reopened panel shows no results until something is typed', await text('#count'))
+s = await settle('e')
 await panel.focus('#q')
 await panel.evaluate(() => (document.querySelector('#results').scrollTop = 0))
 await panel.keyboard.press('PageDown')
@@ -532,7 +523,8 @@ await panel.evaluate(() => (document.querySelector('#results').scrollTop = 60))
 const panel2 = await ctx.newPage()
 await panel2.goto(`chrome-extension://${id}/sidepanel.html`)
 await panel2.waitForTimeout(400)
-ok((await panel2.inputValue('#q')) === 'e', 'a panel in another tab or window starts from the same state')
+ok((await panel2.inputValue('#q')) === '', 'a panel opened in another tab or window starts with an empty search box')
+ok((await panel.inputValue('#q')) === 'e', 'opening another panel keeps the search in this one')
 await panel2.fill('#dom', 'localhost')
 await panel2.fill('#q', 'only one needle')
 await panel2.click('#re')
@@ -702,8 +694,9 @@ const countsSaved = await panel.evaluate(async () => {
 ok(countsSaved, 'word counts are saved with the index')
 
 await reopen()
+ok((await panel.getAttribute('#v-search', 'aria-selected')) === 'true', 'a reopened panel opens on Search though Subjects was open')
+await panel.click('#v-subjects')
 await panel.waitForSelector('#cats section.cat', { timeout: 10000 })
-ok(!(await panel.isHidden('#cats')), 'reopened panel keeps the categories view')
 const marker = await panel.evaluate(() => [...S.cache.values()].find((r) => /^Taj Mahal/.test(r.title)).terms[0][0])
 ok(marker === 'zzsavedmarker', 'reopened panel uses the saved word counts', marker)
 await panel.waitForTimeout(CATS_SETTLE)

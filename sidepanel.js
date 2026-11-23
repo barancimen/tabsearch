@@ -20,6 +20,7 @@ const NOT_LOADED = 'Not loaded'
 
 const S = {
   cache: new Map(), // tabId -> record
+  tabs: new Map(), // tabId -> the browser's tab, for its current title
   failed: new Map(), // tabId -> why it could not be read
   badOpen: false,
   badKey: '',
@@ -32,10 +33,9 @@ const S = {
   refreshT: 0,
   run: 0,
   groups: [],
-  flat: [], // one entry per rendered snippet
+  flat: [], // one entry per rendered snippet, and one per tab heading with a match in the title
   rows: [],
   sel: -1,
-  pending: null, // saved selection and scroll, applied by the first paint with results
   painted: '', // what the results on screen are for
   view: 'search', // or 'live', 'windows' or 'subjects'
   excluded: [], // domains whose tabs are never read, as normDomain() writes them
@@ -73,25 +73,29 @@ function favicon(src) {
 }
 
 function selKey(e) {
-  return e ? e.rec.tabId + ':' + e.hit.i : ''
+  return e ? e.rec.tabId + ':' + (e.hit.title ? 'title' : e.hit.i) : ''
 }
 
-// The panel's state is saved as it changes, so a panel opened later, in any
-// window, picks up where the last one left off.
+// The extension's own pages, such as the panel when it is open as a tab.
+const ownPage = (t) => (t.url || '').startsWith(chrome.runtime.getURL(''))
+
+// The panel's state is saved as it changes, so the panels open in other
+// windows follow it, and a panel opened later keeps the options, the domain
+// filter and the lists that were open. A new panel always starts on Search
+// with an empty search box (see init).
 let saveT = 0
 function saveUi(now) {
   clearTimeout(saveT)
+  saveT = 0
   const go = () => {
+    saveT = 0
     const ui = {
       from: ME,
       q: Q.value,
       dom: DOMAIN.value,
       mode: S.mode,
       badOpen: S.badOpen,
-      sel: S.pending ? S.pending.sel : selKey(S.flat[S.sel]),
-      scroll: S.pending ? S.pending.scroll : RESULTS.scrollTop,
       view: S.view,
-      catsScroll: C.pendingScroll != null ? C.pendingScroll : CATS.scrollTop,
       catOpts: $('#catopts').open,
     }
     chrome.storage.local.set({ ui }).catch(() => {})
@@ -307,6 +311,7 @@ function extract(doc = document) {
   }
   return {
     url: location.href,
+    title: doc.title || '',
     text: parts.join('\n'),
     main,
     // true in Chrome's viewer and in viewers that sit on top of it, like Scholar's
@@ -391,8 +396,19 @@ function decode(xhr) {
   }
 }
 
+// The length of the title line a record's text starts with: the title the page
+// had when it was read. Search skips it and searches the tab's current title
+// instead, so a title is neither counted twice nor found after it changes.
+// Grouping still reads the whole text.
+function headOf(text, title) {
+  if (!title) return 0
+  if (text.startsWith(title + '\n')) return title.length + 1
+  return text === title ? title.length : 0
+}
+
 // main: the page's own content for grouping, or '' to group on the whole text
-function saveTab(t, text, main = '') {
+// title: the title the text starts with, if any
+function saveTab(t, text, main = '', title = t.title) {
   // the domain may have been excluded while the tab was being read
   if (isExcluded(t.url)) return
   const rec = {
@@ -404,6 +420,7 @@ function saveTab(t, text, main = '') {
     fav: t.favIconUrl || '',
     ...hostsOf(t.url),
     text,
+    head: headOf(text, title || ''),
     main,
     hits: 0,
   }
@@ -441,7 +458,7 @@ async function readAsleep(t) {
   }
   const v = extract(new DOMParser().parseFromString(decode(xhr), 'text/html'))
   if (v.bodyLength < MIN_DOWNLOADED_TEXT) forget(t.id, NOT_LOADED)
-  else saveTab(t, v.text, v.main)
+  else saveTab(t, v.text, v.main, v.title)
 }
 
 async function readTab(t) {
@@ -461,6 +478,9 @@ async function readTab(t) {
       target: { tabId: t.id, allFrames: true },
       func: extract,
     })
+    // the page itself first, so the text starts with its title
+    res.sort((a, b) => (a.frameId !== 0) - (b.frameId !== 0))
+    const top = res[0] && res[0].frameId === 0 && res[0].result
     let pdfFailed = false
     const mains = []
     const parts = await Promise.all(
@@ -483,7 +503,8 @@ async function readTab(t) {
       forget(t.id, pdfFailed ? 'PDF could not be read' : 'No text found')
       return
     }
-    saveTab(t, text, mains.join('\n').slice(0, 8000))
+    // a pdf's text starts with the tab's title (withTitle), a page's with its own
+    saveTab(t, text, mains.join('\n').slice(0, 8000), top ? (top.pdf ? t.title : top.title) : '')
   } catch (e) {
     forget(t.id, 'Could not be read')
   }
@@ -506,6 +527,8 @@ async function restore(targets) {
     if (S.cache.has(t.id)) continue
     S.cache.set(t.id, {
       ...rec,
+      // records saved before head existed start with the title saved with them
+      head: rec.head != null ? rec.head : headOf(rec.text, rec.title || ''),
       windowId: t.windowId,
       index: t.index || 0,
       title: t.title || '',
@@ -532,6 +555,7 @@ async function indexAll(full) {
   S.indexing = true
   const run = ++S.run
   const tabs = (await chrome.tabs.query({})).filter((t) => t.id != null)
+  S.tabs = new Map(tabs.map((t) => [t.id, t]))
   // restore() drops the saved records of tabs left out here
   const targets = tabs.filter((t) => canInject(t.url) && !isExcluded(t.url))
   if (full) {
@@ -595,13 +619,25 @@ function runSearch() {
   }
   const groups = []
   const domain = S.domain
-  for (const rec of S.cache.values()) {
+  // Every open tab's current title is searched as part of its text, so a tab
+  // whose page could not be read is still found by its title.
+  for (const t of S.tabs.values()) {
     if (groups.length >= MAX_GROUPS) break
-    if (domain && !domMatch(rec, domain)) continue
-    re.lastIndex = 0
-    const hits = []
-    let total = 0
+    if (ownPage(t) || isExcluded(t.url)) continue
+    if (domain && !domMatch(hostsOf(t.url || ''), domain)) continue
+    const rec = S.cache.get(t.id) || { tabId: t.id, windowId: t.windowId, index: t.index, text: '', head: 0 }
+    const title = t.title || ''
+    const titleHits = []
     let m
+    re.lastIndex = 0
+    while ((m = re.exec(title))) {
+      if (m[0].length) titleHits.push({ i: m.index, len: m[0].length })
+      else re.lastIndex++
+    }
+    // the text starts after the title it was read with
+    re.lastIndex = rec.head || 0
+    const hits = []
+    let total = titleHits.length
     while ((m = re.exec(rec.text))) {
       total++
       if (hits.length < PER_TAB) hits.push({ i: m.index, len: m[0].length })
@@ -609,17 +645,17 @@ function runSearch() {
       if (total >= 5000) break
     }
     rec.hits = total
-    if (total) groups.push({ rec, hits, total })
+    if (total) groups.push({ rec, tab: t, title, titleHits, hits, total })
   }
-  groups.sort(
-    (a, b) => b.total - a.total || a.rec.windowId - b.rec.windowId || a.rec.index - b.rec.index
-  )
+  groups.sort((a, b) => b.total - a.total || a.tab.windowId - b.tab.windowId || a.tab.index - b.tab.index)
   S.groups = groups
   paint()
 }
 
-function snippet(text, i, len) {
-  const a = text.slice(Math.max(0, i - PAD), i)
+// from: where the searched text starts, so a snippet does not show the title
+// the page was read with
+function snippet(text, i, len, from = 0) {
+  const a = text.slice(Math.max(from, i - PAD), i)
   let mid = text.slice(i, i + len)
   const c = text.slice(i + len, i + len + PAD)
   let clipped = false
@@ -627,7 +663,7 @@ function snippet(text, i, len) {
     mid = mid.slice(0, 160)
     clipped = true
   }
-  const lead = i > PAD ? '…' : ''
+  const lead = i - PAD > from ? '…' : ''
   const tail = i + len + PAD < text.length ? '…' : ''
   return (
     lead +
@@ -639,6 +675,17 @@ function snippet(text, i, len) {
     esc(squash(c).trimEnd()) +
     tail
   )
+}
+
+// A tab's title with the matches in it highlighted.
+function markTitle(title, hits) {
+  let out = ''
+  let at = 0
+  for (const h of hits) {
+    out += esc(title.slice(at, h.i)) + '<mark>' + esc(title.slice(h.i, h.i + h.len)) + '</mark>'
+    at = h.i + h.len
+  }
+  return out + esc(title.slice(at))
 }
 
 // The domains of the indexed tabs, offered under the domain filter box in a
@@ -718,20 +765,17 @@ function paint() {
   const same = what === S.painted
   S.painted = what
   const top = RESULTS.scrollTop
-  const keep = S.pending ? S.pending.sel : same ? selKey(S.flat[S.sel]) : ''
+  const keep = same ? selKey(S.flat[S.sel]) : ''
   RESULTS.textContent = ''
   S.flat = []
   S.rows = []
   S.sel = -1
   const groups = S.groups
   if (!S.query || S.query.length < (S.mode.re ? 1 : 2)) {
-    S.pending = null
     RESULTS.append(el('div', 'empty', 'Type to search the text of every open tab.'))
     return
   }
   if (!groups.length) {
-    // the matches may be in tabs that are still being read
-    if (!S.indexing) S.pending = null
     if (S.domain) {
       const inScope = [...S.cache.values()].filter((r) => domMatch(r, S.domain)).length
       RESULTS.append(
@@ -754,15 +798,23 @@ function paint() {
   for (const g of groups) {
     const sec = el('section', 'group')
     const head = el('div', 'tabhead')
-    head.append(favicon(g.rec.fav))
-    const title = el('span', 'title', g.rec.title || g.rec.url)
-    title.title = g.rec.url
+    head.append(favicon(g.tab.favIconUrl))
+    const title = el('span', 'title')
+    if (g.titleHits.length) title.innerHTML = markTitle(g.title, g.titleHits)
+    else title.textContent = g.title || g.tab.url || ''
+    title.title = g.tab.url || ''
     head.append(title, el('span', 'badge', String(g.total)))
     head.addEventListener('click', () => focusTab(g.rec))
     sec.append(head)
+    // a match in the title makes the heading a result the arrow keys reach
+    if (g.titleHits.length) {
+      S.flat.push({ rec: g.rec, hit: { title: true } })
+      S.rows.push(head)
+      shown += g.titleHits.length
+    }
     for (const h of g.hits) {
       const row = el('div', 'hit')
-      row.innerHTML = snippet(g.rec.text, h.i, h.len)
+      row.innerHTML = snippet(g.rec.text, h.i, h.len, g.rec.head || 0)
       const idx = S.flat.length
       S.flat.push({ rec: g.rec, hit: h })
       S.rows.push(row)
@@ -774,9 +826,8 @@ function paint() {
       sec.append(row)
       shown++
     }
-    if (g.total > g.hits.length) {
-      sec.append(el('div', 'more', '+' + (g.total - g.hits.length) + ' more in this tab'))
-    }
+    const more = g.total - g.hits.length - g.titleHits.length
+    if (more > 0) sec.append(el('div', 'more', '+' + more + ' more in this tab'))
     frag.append(sec)
   }
   RESULTS.append(frag)
@@ -784,9 +835,7 @@ function paint() {
     S.sel = S.flat.findIndex((e) => selKey(e) === keep)
     if (S.sel >= 0) S.rows[S.sel].classList.add('sel')
   }
-  if (S.pending) RESULTS.scrollTop = S.pending.scroll || 0
-  else RESULTS.scrollTop = same ? top : 0
-  S.pending = null
+  RESULTS.scrollTop = same ? top : 0
   paintCount(
     shown +
       ' matches in ' +
@@ -830,6 +879,8 @@ async function jump(idx) {
   const e = S.flat[idx]
   if (!e) return
   focusTab(e.rec)
+  // the browser's find cannot reach the title
+  if (e.hit.title) return
   const args = [candidates(e.rec, e.hit), S.mode.cs]
   let ok = false
   try {
@@ -1020,8 +1071,12 @@ document.addEventListener('keydown', (e) => {
   select()
 })
 
-RESULTS.addEventListener('scroll', () => saveUi(), { passive: true })
-addEventListener('pagehide', () => saveUi(true))
+// Only a change still waiting to be saved is saved on closing. Saving the whole
+// state would clear the search in the panels of other windows, as a panel
+// always opens with an empty search box.
+addEventListener('pagehide', () => {
+  if (saveT) saveUi(true)
+})
 
 // A change made in the panel of another window shows up here too.
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -1037,16 +1092,33 @@ chrome.storage.onChanged.addListener((changes, area) => {
   runSearch()
 })
 
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.id != null) S.tabs.set(tab.id, tab)
+})
+
 chrome.tabs.onUpdated.addListener((id, info, tab) => {
+  S.tabs.set(id, tab)
   if (info.url) {
     S.cache.delete(id)
     S.failed.delete(id)
   }
+  // titles are searched, and many pages set theirs after they finish loading
+  if (info.title !== undefined && S.query) refresh()
   if (info.status !== 'complete') return
   readTab(tab).then(refresh)
 })
 
+// The window and position of a tab, which order results that tie.
+const retab = (id) =>
+  chrome.tabs
+    .get(id)
+    .then((t) => S.tabs.has(id) && S.tabs.set(id, t))
+    .catch(() => {})
+chrome.tabs.onMoved.addListener(retab)
+chrome.tabs.onAttached.addListener(retab)
+
 chrome.tabs.onRemoved.addListener((id) => {
+  S.tabs.delete(id)
   S.cache.delete(id)
   S.failed.delete(id)
   refresh()
@@ -1054,6 +1126,14 @@ chrome.tabs.onRemoved.addListener((id) => {
 
 // Chrome gives a tab a new id when it suspends it.
 chrome.tabs.onReplaced.addListener((added, removed) => {
+  S.tabs.delete(removed)
+  chrome.tabs
+    .get(added)
+    .then((t) => {
+      S.tabs.set(added, t)
+      refresh()
+    })
+    .catch(() => {})
   const rec = S.cache.get(removed)
   if (rec) {
     S.cache.delete(removed)
@@ -1077,18 +1157,18 @@ chrome.tabs.onReplaced.addListener((added, removed) => {
     const { ui, mode, excluded } = await chrome.storage.local.get(['ui', 'mode', 'excluded'])
     // set straight, not through setExcluded(), as nothing is indexed yet
     if (Array.isArray(excluded)) S.excluded = excluded.filter((f) => typeof f === 'string' && f)
-    const saved = ui || { mode }
-    applyUi(saved)
-    S.pending = { sel: saved.sel || '', scroll: saved.scroll || 0 }
-    C.pendingScroll = saved.catsScroll || 0
+    applyUi(ui || { mode })
   } catch (e) {}
+  // A panel always opens on Search with an empty search box, ready for typing.
+  // The options, the domain filter and the lists that were open are kept.
+  Q.value = ''
+  S.query = ''
+  S.view = 'search'
   paintExcluded()
   // Chrome 148 and later let a side panel take the focus when it opens, so
-  // the search box, or the list, is ready for typing or Page Down at once
+  // the search box is ready for typing at once
   window.focus()
-  // the first grouping waits for the saved index, so it is not done on titles alone
   showView(false)
-  // with a saved query, the first paint waits for the saved index
-  if (!S.query) paint()
+  paint()
   await indexAll()
 })()

@@ -707,7 +707,8 @@ mark {
   background: var(--head);
 }
 
-#results .tabhead:hover {
+#results .tabhead:hover,
+#results .tabhead.sel {
   background: var(--head-hover);
 }
 

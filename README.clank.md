@@ -16,12 +16,16 @@ subject.
 
 The panel has four tabs along the top: Search, Windows, Subjects and Active.
 Under them is the domain filter, which all four share, and in Search the search
-box below it. Opening the panel puts the cursor in the search box, or the focus
-on the list in the other tabs, so you can type or press Page Down at once.
-Page Down and Page Up scroll the list even while the cursor is in a box.
+box below it. Opening the panel always shows Search with the search box empty
+and the cursor in it, so you can type at once. Page Down and Page Up scroll the
+list even while the cursor is in a box.
 
 Type in the search box. Results are grouped by tab, busiest tab first, with
-the match highlighted in a snippet of surrounding text.
+the match highlighted in a snippet of surrounding text. Each tab's title, as
+the browser shows it now, is searched as part of its text, and a match in the
+title is highlighted in the tab's heading. Tabs whose page could not be read,
+such as browser pages and suspended tabs that are not loaded, are found by
+their titles.
 
 | Control | Effect |
 | --- | --- |
@@ -32,7 +36,7 @@ the match highlighted in a snippet of surrounding text.
 | `⊘` | Open the list of excluded domains (see below) |
 | `Up` / `Down` | Move through results |
 | `Enter` | Open the selected result (or the first one) |
-| `N not searchable` | Expand the list of tabs that could not be searched, and why |
+| `N not searchable` | Expand the list of tabs whose text could not be read, and why. Their titles are still searched |
 | `Load` / `Load all` | Wake one or every "Not loaded" tab in the background so it can be read |
 
 Mode toggles persist across sessions.
@@ -80,10 +84,12 @@ Chrome deletes it, along with the rest of the extension's data.
 ### Panel state
 
 Closing and reopening the panel, in the same window or another one, brings back
-the query, the domain filter, the mode toggles, the open or closed "not
-searchable" list, the selected result and the scroll position. Panels open in
-several windows at once follow each other's query, filter, toggles and list. The
-state is kept in `chrome.storage.local`, so it also survives a browser restart.
+the domain filter, the mode toggles and the open or closed "not searchable"
+list. The query is not brought back, and the panel always opens on Search.
+Panels open in several windows at once follow each other's query, filter,
+toggles and list, but opening or closing a panel leaves the others as they are.
+The state is kept in `chrome.storage.local`, so it also survives a browser
+restart.
 
 ## Windows, Subjects and Active
 
@@ -127,8 +133,6 @@ In Subjects, category headings are a darker grey than subgroup headings, and a
 
 A line above the groups says how they were made: by meaning, with the model
 below, or by the words the tabs share, when the model is not set up.
-
-The tab you were on is remembered with the rest of the panel's state.
 
 The domain filter works in both tabs as it does in Search, so `x.com` also
 covers its subdomains. In Subjects, the groups are still made from
@@ -229,9 +233,11 @@ pages group poorly by words.
 
 ## What gets indexed
 
-Per tab, and per frame inside that tab:
+The tab's title is searched as the browser shows it at the time of the search,
+so a title a page sets or changes after it has been read is found. The text read
+from the page has these parts, per tab and per frame inside that tab:
 
-- the page title and the meta description
+- the meta description
 - the visible text of the body (whitespace collapsed), with `script`, `style`,
   `noscript` and `template` contents removed
 - the value of each `input` and `textarea`, except password fields
@@ -272,8 +278,8 @@ characters of page text, as pages built by JavaScript do, the tab stays
 
 ## Limits
 
-- Pages Chrome forbids extensions from reading are skipped and listed under
-  `N not searchable`: `chrome://`, `about:`, `devtools://`, `view-source:`,
+- Pages Chrome forbids extensions from reading are searched only by their titles
+  and are listed under `N not searchable`: `chrome://`, `about:`, `devtools://`, `view-source:`,
   other extensions' pages, the Chrome Web Store, and `data:`/`blob:` URLs. The
   list also holds tabs whose read failed or found no text.
 - Text drawn into a canvas or video and text in images are not searchable.
@@ -331,6 +337,7 @@ default policy.
     test/cluster.test.mjs   unit test for cluster.js, plain Node
     test/model.e2e.mjs end to end test of grouping by meaning with the real model
     test/exclude.e2e.mjs    end to end test of the excluded domains list
+    test/panel.e2e.mjs end to end test of how the panel opens and of searching titles
     test/make-vectors.py    makes the model vectors the unit test uses
     test/fixtures/     Wikipedia articles, made-up social media pages, and their vectors
 
@@ -345,6 +352,11 @@ two windows that mix subjects, and moves the Adjustments sliders.
 minute: that excluding a domain from one panel stops every panel searching and
 saving its tabs, and that the list survives an extension reload and a browser
 restart. `npm run test:exclude` runs it.
+
+`test/panel.e2e.mjs` checks, also in under a minute, that the panel always
+opens on Search with an empty search box, and that titles are searched,
+including titles set after a page was read and titles of pages the extension
+cannot read. `npm run test:panel` runs it.
 
 `npm run test:unit` runs only the clustering test, in a few seconds. It groups
 the 20 fixture pages by words and by meaning, using the vectors in
