@@ -36,6 +36,7 @@ their titles.
 | `⊘` | Open the list of excluded domains (see below) |
 | `Up` / `Down` | Move through results |
 | `Enter` | Open the selected result (or the first one) |
+| `Esc` | Close the domain list or the excluded domains box if one is open, otherwise clear the search box, and close the panel when the box is already empty |
 | `N not searchable` | Expand the list of tabs whose text could not be read, and why. Their titles are still searched |
 | `Load` / `Load all` | Wake one or every "Not loaded" tab in the background so it can be read |
 
@@ -338,6 +339,7 @@ default policy.
     test/model.e2e.mjs end to end test of grouping by meaning with the real model
     test/exclude.e2e.mjs    end to end test of the excluded domains list
     test/panel.e2e.mjs end to end test of how the panel opens and of searching titles
+    test/esc.e2e.mjs   end to end test of Esc in the real side panel
     test/make-vectors.py    makes the model vectors the unit test uses
     test/fixtures/     Wikipedia articles, made-up social media pages, and their vectors
 
@@ -357,6 +359,11 @@ restart. `npm run test:exclude` runs it.
 opens on Search with an empty search box, and that titles are searched,
 including titles set after a page was read and titles of pages the extension
 cannot read. `npm run test:panel` runs it.
+
+`test/esc.e2e.mjs` opens the real side panel, which Playwright does not list as
+a page, and drives it over the DevTools protocol. It checks that Esc clears the
+search box, then closes the panel, and that it does not close the panel page
+when it is open in a tab. `npm run test:esc` runs it.
 
 `npm run test:unit` runs only the clustering test, in a few seconds. It groups
 the 20 fixture pages by words and by meaning, using the vectors in

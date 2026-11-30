@@ -1055,6 +1055,28 @@ document.addEventListener('keydown', (e) => {
   list.scrollBy({ top: (e.key === 'PageDown' ? 1 : -1) * Math.max(40, list.clientHeight - 40) })
 })
 
+// Esc first closes the domain list or the excluded domains box, if one is open,
+// then clears the search box, and then closes the panel. The panel page opened
+// as an ordinary tab is left open.
+let inTab = false
+chrome.tabs
+  .getCurrent()
+  .then((t) => (inTab = !!t))
+  .catch(() => {})
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented) return
+  if (S.view === 'search' && Q.value) {
+    e.preventDefault()
+    Q.value = ''
+    Q.dispatchEvent(new Event('input'))
+    Q.focus()
+    return
+  }
+  if (inTab) return
+  e.preventDefault()
+  window.close()
+})
+
 document.addEventListener('keydown', (e) => {
   if (S.view !== 'search') return
   if (e.target === DOMAIN || e.target.closest('#status, #bad, #exbox')) return
