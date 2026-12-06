@@ -296,8 +296,7 @@ function extract(doc = document) {
     // The page's own content, without its menus, sidebars and footer, for
     // grouping tabs by subject: the outermost <article>s (a post, a story), or
     // else <main>. Pages without either are grouped on their whole text.
-    const articles = [...doc.body.querySelectorAll('article')]
-    let roots = articles.filter((a) => !articles.some((b) => b !== a && b.contains(a)))
+    let roots = [...doc.body.querySelectorAll('article')].filter((a) => !a.parentElement.closest('article'))
     if (!roots.length) roots = [...doc.body.querySelectorAll('main,[role="main"]')].slice(0, 1)
     const content = roots.map(textOf).join('\n')
     if (content.length >= 200) {
