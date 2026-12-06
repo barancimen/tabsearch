@@ -240,7 +240,9 @@ from the page has these parts, per tab and per frame inside that tab:
 
 - the meta description
 - the visible text of the body (whitespace collapsed), with `script`, `style`,
-  `noscript` and `template` contents removed
+  `noscript` and `template` contents removed. Text in neighbouring blocks, such
+  as paragraphs, list items, table cells and lines split by `<br>`, is kept
+  apart with a space even when the page has no whitespace between its tags.
 - the value of each `input` and `textarea`, except password fields
 
 ### PDFs

@@ -44,6 +44,10 @@ const PAGES = {
     <noscript id="ns"></noscript>
     <script>ns.append(Object.assign(document.createElement('b'), { textContent: ['nested', 'skipmarker'].join('') }))</script>
   </body></html>`,
+  // no whitespace between tags, as minified pages and React render them
+  '/minified': `<!doctype html><title>Minified</title><body><ul><li>gluemenuone</li><li>gluemenutwo</li></ul>`
+    + `<table><tr><td>gluecellone</td><td>gluecelltwo</td></tr></table><p>gluelineone<br>gluelinetwo</p>`
+    + `<h2>glueheading</h2><div>gluebody <b>gluesp</b>litword</div></body>`,
 }
 
 function pdfFile(objs) {
@@ -430,6 +434,24 @@ ok(s.count === '0 matches', 'style inside svg excluded', s.count)
 s = await settle('nestedskipmarker')
 ok(s.count === '0 matches', 'elements nested in a skipped element excluded', s.count)
 await long.close()
+await panel.waitForTimeout(500)
+
+// --- text of neighbouring elements kept apart ------------------------------
+const minified = await open('/minified')
+await panel.bringToFront()
+await panel.waitForTimeout(900)
+for (const [q, n, label] of [
+  ['gluemenuone gluemenutwo', 1, 'list items'],
+  ['gluecellone gluecelltwo', 1, 'table cells'],
+  ['gluelineone gluelinetwo', 1, 'lines split by <br>'],
+  ['glueheading gluebody', 1, 'a heading and the next block'],
+  ['gluemenuonegluemenutwo', 0, 'list items'],
+  ['gluesplitword', 1, 'a word split by <b>'],
+]) {
+  s = await settle(q)
+  ok(s.count === (n ? '1 matches in 1 tabs' : '0 matches'), (n ? 'found: ' : 'not glued: ') + label, q + ' :: ' + s.count)
+}
+await minified.close()
 await panel.waitForTimeout(500)
 
 // --- saved index ----------------------------------------------------------

@@ -280,13 +280,39 @@ function extract(doc = document) {
     const skip = new Set(SKIP.split(','))
     // Elements inside a skipped element are rare, and only they need the slow ancestor check.
     const nested = doc.body.querySelector('script *,style *,noscript *,template *')
+    // Text in neighbouring paragraphs, list items, table cells and the like is
+    // kept apart with a space, as the page shows it, since minified pages have no
+    // whitespace between their tags. Text in these inline elements runs on, so a
+    // word split by <b> or <span> stays whole.
+    const INLINE = new Set(
+      'a abbr b bdi bdo big cite code data del dfn em font i ins kbd label mark nobr q rp rt ruby s samp small span strike strong sub sup time tt u var wbr'.split(' ')
+    )
+    const blockOf = (el) => {
+      while (el && INLINE.has(el.localName)) el = el.parentElement
+      return el
+    }
     const textOf = (root) => {
-      const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_CDATA_SECTION)
+      const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_CDATA_SECTION)
       const chunks = []
       let n
+      // gap: a block or a <br> came after the last text
+      let gap = false
+      let lastParent = null
+      let lastBlock = null
       while ((n = walker.nextNode())) {
+        if (n.nodeType === 1) {
+          if (!INLINE.has(n.localName)) gap = true
+          continue
+        }
         const p = n.parentElement
-        if (nested ? !p.closest(SKIP) : !skip.has(p.localName)) chunks.push(n.data)
+        if (nested ? p.closest(SKIP) : skip.has(p.localName)) continue
+        const block = p === lastParent ? lastBlock : blockOf(p)
+        // a different block means the last text's block has ended
+        if (chunks.length && (gap || block !== lastBlock)) chunks.push(' ')
+        chunks.push(n.data)
+        gap = false
+        lastParent = p
+        lastBlock = block
       }
       return chunks.join('').replace(/\s+/g, ' ').trim()
     }
