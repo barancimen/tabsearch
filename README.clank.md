@@ -284,7 +284,8 @@ not make the computer read them all at once. After each read, the extension
 waits as long as the read took before starting the next one, up to a second,
 which holds reading to about one processor core. A busy computer makes reads
 slower and the waits longer with them. A tab that takes more than 10 seconds
-stops holding up the others.
+stops holding up the others. The model embeds two tabs at a time, and after
+each pair it also waits as long as the pair took.
 
 Text that changes without a reload or a URL change, such as new chat messages or
 something typed into a field, stays out of date until you press `Reindex`.

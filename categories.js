@@ -153,7 +153,9 @@ async function embedMissing() {
       if (!tabs.length) break
       const batch = tabs.slice(0, EMBED_BATCH)
       const keys = batch.map(vecKey)
+      const started = performance.now()
       const vecs = await Model.embed(batch.map((t) => embedInput(t, S.cache.get(t.id))))
+      const took = performance.now() - started
       batch.forEach((t, i) => {
         if (keys[i] !== vecKey(t)) return // the model or the title changed meanwhile
         const rec = S.cache.get(t.id)
@@ -167,6 +169,9 @@ async function embedMissing() {
       })
       // show the groups so far; redraws are coalesced by scheduleCats
       scheduleCats()
+      // the model keeps a processor core busy while it works, so between
+      // batches it rests as long as the batch took
+      if (tabs.length > batch.length) await sleep(took)
     }
   } catch (e) {
     // the model failed, or was switched and its own state says why
