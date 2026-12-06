@@ -59,6 +59,8 @@ const PAGES = {
   '/plainarticle': `<!doctype html><title>Plain Article</title><body><nav>plainnavmarker Home Explore Notifications Messages Profile</nav>`
     + `<div><article>plaincontentmarker ${'a post written straight into the article element without any paragraphs '.repeat(5)}</article>`
     + `<aside>plainasidemarker trending</aside></div><footer>plainfootermarker</footer></body>`,
+  // words hidden from search by a soft hyphen, a zero-width space, a separate accent and a ligature
+  '/repairs': `<!doctype html><title>Repairs</title><body><p>plum&shy;quixote glim&#8203;merzork cre&#769;mezork &#xFB01;zzlezork</p></body>`,
 }
 
 function pdfFile(objs) {
@@ -465,9 +467,10 @@ for (const [q, n, label] of [
 await minified.close()
 await panel.waitForTimeout(500)
 
-// --- the page's own content, for grouping ------------------------------------
+// --- the page's own content, for grouping, and text repairs ------------------
 const soup = await open('/soup')
 const plain = await open('/plainarticle')
+const repairs = await open('/repairs')
 await panel.bringToFront()
 await panel.waitForTimeout(1200)
 const mainOf = (title) => panel.evaluate((t) => ([...S.cache.values()].find((r) => r.title === t) || {}).main || '', title)
@@ -479,8 +482,18 @@ s = await settle('souphiddenmarker')
 ok(s.count === '1 matches in 1 tabs', 'hidden text is still searchable', s.count)
 main = await mainOf('Plain Article')
 ok(main.includes('plaincontentmarker') && !/plain(nav|aside|footer)marker/.test(main), 'the article is used when Readability takes in the page around it', main.slice(0, 200))
+for (const [q, label] of [
+  ['plumquixote', 'a soft hyphen'],
+  ['glimmerzork', 'a zero-width space'],
+  ['crémezork', 'an accent stored as a separate character'],
+  ['fizzlezork', 'a ligature'],
+]) {
+  s = await settle(q)
+  ok(s.count === '1 matches in 1 tabs', 'found despite ' + label, q + ' :: ' + s.count)
+}
 await soup.close()
 await plain.close()
+await repairs.close()
 await panel.waitForTimeout(500)
 
 // --- saved index ----------------------------------------------------------

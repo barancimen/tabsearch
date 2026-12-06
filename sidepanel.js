@@ -315,7 +315,8 @@ function extract(doc = document) {
         lastParent = p
         lastBlock = block
       }
-      return chunks.join('').replace(/\s+/g, ' ').trim()
+      // a byte-order mark is whitespace to a regex, but repair() removes it inside a word
+      return chunks.join('').replace(/[^\S\uFEFF]+/g, ' ').trim()
     }
     const t = textOf(doc.body)
     bodyLength = t.length
@@ -436,6 +437,27 @@ function decode(xhr) {
   }
 }
 
+// Repairs what turning a page into text leaves behind that hides words from
+// search, as osiris does: accents stored as separate characters are joined to
+// their letter (NFC), a ligature inside a word is spelled out, as pdf.js often
+// leaves "ﬁnd", and a soft hyphen, zero-width space, word joiner or byte-order
+// mark between two letters is removed. That last one only applies to scripts
+// that put spaces between words, since in Thai or Japanese a zero-width space
+// marks where a word ends. Each has one right answer, so nothing else changes.
+const SPACED =
+  'A-Za-z\\xaa\\xb5\\xba\\xc0-\\xd6\\xd8-\\xf6\\xf8-\\u02af\\u0370-\\u0373\\u0376\\u0377\\u037b-\\u037d\\u0386\\u0388-\\u03ff\\u0400-\\u0481\\u048a-\\u052f\\u1e00-\\u1fff'
+const INSIDE_WORD = new RegExp(`(?<=[${SPACED}])[\\u00ad\\u200b\\u2060\\ufeff]+(?=[${SPACED}])`, 'g')
+const LIGATURE = /(?<=\p{L})[\ufb00-\ufb06]|[\ufb00-\ufb06](?=\p{L})/gu
+const LIGATURES = { '\ufb00': 'ff', '\ufb01': 'fi', '\ufb02': 'fl', '\ufb03': 'ffi', '\ufb04': 'ffl', '\ufb05': 'st', '\ufb06': 'st' }
+const NEEDS_REPAIR = /[\u00ad\u200b\u2060\ufeff\ufb00-\ufb06]/
+
+function repair(s) {
+  if (!s) return s
+  s = s.normalize('NFC')
+  if (!NEEDS_REPAIR.test(s)) return s
+  return s.replace(LIGATURE, (c) => LIGATURES[c]).replace(INSIDE_WORD, '')
+}
+
 // The length of the title line a record's text starts with: the title the page
 // had when it was read. Search skips it and searches the tab's current title
 // instead, so a title is neither counted twice nor found after it changes.
@@ -451,6 +473,8 @@ function headOf(text, title) {
 function saveTab(t, text, main = '', title = t.title) {
   // the domain may have been excluded while the tab was being read
   if (isExcluded(t.url)) return
+  text = repair(text)
+  title = repair(title || '')
   const rec = {
     tabId: t.id,
     windowId: t.windowId,
@@ -460,8 +484,8 @@ function saveTab(t, text, main = '', title = t.title) {
     fav: t.favIconUrl || '',
     ...hostsOf(t.url),
     text,
-    head: headOf(text, title || ''),
-    main,
+    head: headOf(text, title),
+    main: repair(main),
     hits: 0,
   }
   S.cache.set(t.id, rec)
@@ -641,7 +665,8 @@ function buildRe(q, m) {
 }
 
 function runSearch() {
-  const q = S.query
+  // the page text is in NFC, so accents typed as separate characters match too
+  const q = S.query.normalize('NFC')
   const min = S.mode.re ? 1 : 2
   if (q.length < min) {
     S.groups = []
@@ -671,7 +696,7 @@ function runSearch() {
     if (ownPage(t) || isExcluded(t.url)) continue
     if (domain && !domMatch(hostsOf(t.url || ''), domain)) continue
     const rec = S.cache.get(t.id) || { tabId: t.id, windowId: t.windowId, index: t.index, text: '', head: 0 }
-    const title = t.title || ''
+    const title = repair(t.title || '')
     const titleHits = []
     let m
     re.lastIndex = 0

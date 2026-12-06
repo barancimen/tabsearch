@@ -83,7 +83,7 @@ const LOG_STEPS = 1000 // positions of a log slider
 
 // A tab's title without the unread count some sites put in front, as in
 // "(3) Home / X", so a new notification does not make the tab look new.
-const plainTitle = (t) => (t.title || '').replace(/^\(\d+\+?\)\s*/, '')
+const plainTitle = (t) => repair(t.title || '').replace(/^\(\d+\+?\)\s*/, '')
 
 // What the model reads for a tab: its title, then the page's own content, or
 // its whole text when no content could be told apart from the rest.

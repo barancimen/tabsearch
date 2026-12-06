@@ -253,6 +253,16 @@ from the page has these parts, per tab and per frame inside that tab:
   apart with a space even when the page has no whitespace between its tags.
 - the value of each `input` and `textarea`, except password fields
 
+Hidden text stays in what is searched. Before it is saved, the text gets the
+repairs osiris makes, each of which has one right answer. Accents stored as a
+separate character are joined to their letter (NFC), a ligature inside a word
+is spelled out (`ﬁnding` becomes `finding`, as pdf.js often leaves it), and a
+soft hyphen, zero-width space, word joiner or byte-order mark between two
+letters is removed. That last repair only applies to scripts that put spaces
+between words, since in Thai or Japanese a zero-width space marks where a word
+ends. Titles get the same repairs, and the search box is read in NFC, so
+`café` matches however either side spells the accent.
+
 ### PDFs
 
 PDFs open in Chrome's built-in viewer or in the Google Scholar PDF Reader are
