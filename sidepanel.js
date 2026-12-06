@@ -607,6 +607,59 @@ async function restore(targets) {
   return targets.filter((t) => !S.cache.has(t.id))
 }
 
+// Reading a page is work for the computer, most of it in the page's own process,
+// so tabs are read from a queue, READ_SLOTS at a time, and not all together as
+// they finish loading. After each read its slot rests for as long as the read
+// took, up to READ_REST_MAX, so reading takes about one processor core at most.
+// On a busy computer each read takes longer, and the rests grow with it. A tab
+// that takes longer than READ_GIVE_UP_MS stops holding up the others, and its
+// text is still saved if its read ends later.
+const READ_SLOTS = 2
+const READ_REST_MAX = 1000
+const READ_GIVE_UP_MS = 10000
+const R = { queue: new Map(), busy: 0 } // queue: tabId -> { done, resolve }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// Resolves once the tab has been read. A tab that is queued again before its
+// turn is read once, as it is by then.
+function queueRead(id) {
+  let e = R.queue.get(id)
+  if (!e) {
+    e = {}
+    e.done = new Promise((r) => (e.resolve = r))
+    R.queue.set(id, e)
+  }
+  pump()
+  return e.done
+}
+
+function pump() {
+  while (R.busy < READ_SLOTS && R.queue.size) {
+    const [id, e] = R.queue.entries().next().value
+    R.queue.delete(id)
+    R.busy++
+    readInSlot(id, e)
+  }
+}
+
+async function readInSlot(id, e) {
+  const start = performance.now()
+  // the tab as it is now, as it may have changed or closed while it waited
+  const read = chrome.tabs
+    .get(id)
+    .then(readTab)
+    .catch(() => {})
+    .then(() => {
+      e.resolve()
+      refresh()
+    })
+  await Promise.race([read, sleep(READ_GIVE_UP_MS)])
+  await sleep(Math.min(performance.now() - start, READ_REST_MAX))
+  R.busy--
+  pump()
+}
+
 function refresh() {
   if (S.refreshT) return
   S.refreshT = setTimeout(() => {
@@ -641,10 +694,9 @@ async function indexAll(full) {
   paintDomains()
   if (S.query) runSearch()
   scheduleCats()
-  // All at once and not in batches, so a slow tab only ever delays itself.
   await Promise.all(
     todo.map(async (t) => {
-      await readTab(t)
+      await queueRead(t.id)
       if (run !== S.run) return
       S.done++
       refresh()
@@ -1196,8 +1248,7 @@ chrome.tabs.onUpdated.addListener((id, info, tab) => {
   }
   // titles are searched, and many pages set theirs after they finish loading
   if (info.title !== undefined && S.query) refresh()
-  if (info.status !== 'complete') return
-  readTab(tab).then(refresh)
+  if (info.status === 'complete') queueRead(id)
 })
 
 // The window and position of a tab, which order results that tie.

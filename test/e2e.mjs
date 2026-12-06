@@ -45,6 +45,7 @@ const PAGES = {
     <script>ns.append(Object.assign(document.createElement('b'), { textContent: ['nested', 'skipmarker'].join('') }))</script>
   </body></html>`,
   // no whitespace between tags, as minified pages and React render them
+  '/many': `<!doctype html><title>Many</title><body><p>manytabsmarker in one of several tabs opened together</p>`,
   '/minified': `<!doctype html><title>Minified</title><body><ul><li>gluemenuone</li><li>gluemenutwo</li></ul>`
     + `<table><tr><td>gluecellone</td><td>gluecelltwo</td></tr></table><p>gluelineone<br>gluelinetwo</p>`
     + `<h2>glueheading</h2><div>gluebody <b>gluesp</b>litword</div></body>`,
@@ -416,6 +417,32 @@ await panel.waitForTimeout(900)
 s = await settle('needle')
 ok(s.count === '13 matches in 5 tabs', 'newly opened tab added to the index', s.count)
 await extra.close()
+await panel.waitForTimeout(500)
+
+// --- many tabs opened together are read a few at a time --------------------
+// each read is made slow, so reads that could overlap do
+await panel.evaluate(() => {
+  const read = readTab
+  window.__reads = { now: 0, most: 0, read }
+  readTab = async (t) => {
+    __reads.now++
+    __reads.most = Math.max(__reads.most, __reads.now)
+    try {
+      await new Promise((r) => setTimeout(r, 300))
+      return await read(t)
+    } finally {
+      __reads.now--
+    }
+  }
+})
+const manyIds = await panel.evaluate((u) => Promise.all([1, 2, 3, 4, 5].map((i) => chrome.tabs.create({ url: u + '?' + i, active: false }).then((t) => t.id))), base + '/many')
+await panel.waitForFunction((ids) => ids.every((i) => S.cache.has(i)), manyIds, { timeout: 20000, polling: 100 })
+const most = await panel.evaluate(() => {
+  readTab = __reads.read
+  return __reads.most
+})
+ok(most === 2, 'five tabs opened together are read two at a time', String(most))
+await panel.evaluate((ids) => chrome.tabs.remove(ids), manyIds)
 await panel.waitForTimeout(500)
 
 // --- navigation invalidates ----------------------------------------------

@@ -279,6 +279,13 @@ This also happens while the panel is closed: the saved text of a tab that
 reloads or navigates is thrown away, and the tab is read the next time the panel
 opens.
 
+Tabs are read two at a time from a queue, so opening many tabs together does
+not make the computer read them all at once. After each read, the extension
+waits as long as the read took before starting the next one, up to a second,
+which holds reading to about one processor core. A busy computer makes reads
+slower and the waits longer with them. A tab that takes more than 10 seconds
+stops holding up the others.
+
 Text that changes without a reload or a URL change, such as new chat messages or
 something typed into a field, stays out of date until you press `Reindex`.
 
