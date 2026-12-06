@@ -48,6 +48,17 @@ const PAGES = {
   '/minified': `<!doctype html><title>Minified</title><body><ul><li>gluemenuone</li><li>gluemenutwo</li></ul>`
     + `<table><tr><td>gluecellone</td><td>gluecelltwo</td></tr></table><p>gluelineone<br>gluelinetwo</p>`
     + `<h2>glueheading</h2><div>gluebody <b>gluesp</b>litword</div></body>`,
+  // no <article> or <main>: Readability finds the post among the menu, sidebar and footer
+  '/soup': `<!doctype html><title>Soup Blog</title><body><div class="header"><div class="menu">`
+    + Array.from({ length: 30 }, (_, i) => `<div class="item"><a href="/c${i}">soupmenumarker ${i}</a></div>`).join('')
+    + `</div></div><div class="wrap"><div class="post-body">`
+    + Array.from({ length: 5 }, () => `<div>soupcontentmarker bread needs a lively starter, flour, water and salt, and a long slow rise in a warm kitchen before it is shaped and baked hot.</div>`).join('')
+    + `<div style="display:none">souphiddenmarker cookie settings</div></div><div class="sidebar">soupsidemarker popular posts</div></div>`
+    + `<div class="footer">soupfootermarker copyright</div></body>`,
+  // text straight inside <article>, with no paragraphs: Readability takes the whole page, so the article is used
+  '/plainarticle': `<!doctype html><title>Plain Article</title><body><nav>plainnavmarker Home Explore Notifications Messages Profile</nav>`
+    + `<div><article>plaincontentmarker ${'a post written straight into the article element without any paragraphs '.repeat(5)}</article>`
+    + `<aside>plainasidemarker trending</aside></div><footer>plainfootermarker</footer></body>`,
 }
 
 function pdfFile(objs) {
@@ -452,6 +463,24 @@ for (const [q, n, label] of [
   ok(s.count === (n ? '1 matches in 1 tabs' : '0 matches'), (n ? 'found: ' : 'not glued: ') + label, q + ' :: ' + s.count)
 }
 await minified.close()
+await panel.waitForTimeout(500)
+
+// --- the page's own content, for grouping ------------------------------------
+const soup = await open('/soup')
+const plain = await open('/plainarticle')
+await panel.bringToFront()
+await panel.waitForTimeout(1200)
+const mainOf = (title) => panel.evaluate((t) => ([...S.cache.values()].find((r) => r.title === t) || {}).main || '', title)
+let main = await mainOf('Soup Blog')
+ok(main.includes('soupcontentmarker'), 'Readability finds the post on a page without <article> or <main>', main.slice(0, 60))
+ok(!/soup(menu|side|footer)marker/.test(main), 'the menu, sidebar and footer are left out of the content', main.slice(0, 200))
+ok(!main.includes('souphiddenmarker'), 'hidden text is left out of the content')
+s = await settle('souphiddenmarker')
+ok(s.count === '1 matches in 1 tabs', 'hidden text is still searchable', s.count)
+main = await mainOf('Plain Article')
+ok(main.includes('plaincontentmarker') && !/plain(nav|aside|footer)marker/.test(main), 'the article is used when Readability takes in the page around it', main.slice(0, 200))
+await soup.close()
+await plain.close()
 await panel.waitForTimeout(500)
 
 // --- saved index ----------------------------------------------------------

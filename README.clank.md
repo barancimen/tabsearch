@@ -163,10 +163,18 @@ The model's files are not part of the extension. Under Adjustments you either:
 
 The model is loaded the first time the Subjects tab is shown. Each tab is
 read from its title, then the page's own content, cut to the model's limit of
-512 tokens. The page's own content is the text of its outermost `<article>`
-elements, or else of `<main>`, with the meta description in front, so a post
-on X or Reddit is read without the site's menus, sidebars and footer. Pages
-without either element are read whole. A tab that could not be read is read
+512 tokens. The page's own content, with the meta description in front, is
+found by Mozilla's [Readability](https://github.com/mozilla/readability), the
+library behind Firefox's reader view, so the model reads a post or story
+without the site's menus, sidebars, footer, share buttons and the hidden
+elements Readability can tell are hidden. Readability is injected into each
+page's own frame when it is read, and works on a copy of the page. It is
+skipped on pages with more than 10,000 elements, where it would pause the page
+noticeably. The text of the page's outermost `<article>` elements, or else of
+`<main>`, is used instead when Readability is skipped, finds under 200
+characters, or finds more than those elements hold, which means it took in the
+page around them, as it does when the content has no paragraphs. Pages without
+any of these are read whole. A tab that could not be read is read
 from its title. Each tab's vector is saved in its index record with the model
 and title it was made from, so reopening the panel embeds nothing, and a new
 tab is embedded on its own. On this test machine, one slow CPU core, eight tabs took a
@@ -335,6 +343,7 @@ default policy.
     vendor/pdfjs/      pdf.js, used to read PDF text
     vendor/ort/        onnxruntime-web, runs the model
     vendor/tokenizers/ Hugging Face's tokenizer for JavaScript
+    vendor/readability/ Mozilla's Readability, finds a page's own content
     icons/             toolbar icons
     test/e2e.mjs       end to end test
     test/cluster.test.mjs   unit test for cluster.js, plain Node

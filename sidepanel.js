@@ -292,7 +292,8 @@ function extract(doc = document) {
       return el
     }
     const textOf = (root) => {
-      const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_CDATA_SECTION)
+      // root may be in Readability's copy of the page
+      const walker = root.ownerDocument.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT | NodeFilter.SHOW_CDATA_SECTION)
       const chunks = []
       let n
       // gap: a block or a <br> came after the last text
@@ -319,12 +320,26 @@ function extract(doc = document) {
     const t = textOf(doc.body)
     bodyLength = t.length
     if (t) parts.push(t)
-    // The page's own content, without its menus, sidebars and footer, for
-    // grouping tabs by subject: the outermost <article>s (a post, a story), or
-    // else <main>. Pages without either are grouped on their whole text.
+    // The page's own content, without its menus, sidebars, footer and hidden
+    // parts, for the model and the word counts that group tabs by subject.
+    // Mozilla's Readability, Firefox's reader view, finds it in a copy of the
+    // page. It is injected into the page's own frame only, and skipped on huge
+    // pages, where it is slow. The page's outermost <article>s (a post, a
+    // story), or else its <main>, are used instead when Readability finds too
+    // little, or more than they hold: that means it took in the page around them,
+    // as it does when it finds no paragraphs. Pages without any of these are
+    // grouped on their whole text.
+    const READABILITY_MAX_ELEMENTS = 10000
     let roots = [...doc.body.querySelectorAll('article')].filter((a) => !a.parentElement.closest('article'))
     if (!roots.length) roots = [...doc.body.querySelectorAll('main,[role="main"]')].slice(0, 1)
-    const content = roots.map(textOf).join('\n')
+    let content = roots.map(textOf).join('\n')
+    if (typeof Readability === 'function' && doc.getElementsByTagName('*').length <= READABILITY_MAX_ELEMENTS) {
+      try {
+        const article = new Readability(doc.cloneNode(true), { serializer: (el) => el }).parse()
+        const found = article && article.content ? textOf(article.content) : ''
+        if (found.length >= 200 && (content.length < 200 || found.length <= content.length)) content = found
+      } catch (e) {}
+    }
     if (content.length >= 200) {
       main = ((meta && meta.content ? meta.content + '\n' : '') + content).slice(0, 8000)
     }
@@ -499,6 +514,11 @@ async function readTab(t) {
     return
   }
   try {
+    // Readability, which extract() uses to find the page's own content, goes
+    // into the page's own frame only. A page that refuses it is read without it.
+    await chrome.scripting
+      .executeScript({ target: { tabId: t.id }, files: ['vendor/readability/Readability.js'] })
+      .catch(() => {})
     const res = await chrome.scripting.executeScript({
       target: { tabId: t.id, allFrames: true },
       func: extract,
